@@ -7,7 +7,7 @@ import os
 import logging
 from aiohttp import web
 from bs4 import BeautifulSoup
-from aiogram import Bot, Dispatcher, types, F
+from aiogram import BaseMiddleware, Bot, Dispatcher, types, F
 from aiogram.filters import CommandStart, Command
 from aiogram.types import (
     ReplyKeyboardMarkup, KeyboardButton,
@@ -18,6 +18,9 @@ from datetime import datetime, timedelta
 from calendar import monthrange
 from html import escape
 from zoneinfo import ZoneInfo
+from urllib.parse import urlparse
+
+from ops_monitor import OpsMonitor, parse_admin_ids, private_operator, utc_now
 
 logging.basicConfig(level=logging.INFO)
 
@@ -26,8 +29,11 @@ logging.basicConfig(level=logging.INFO)
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
 MOLLIE_API_KEY = os.getenv("MOLLIE_API_KEY")
 BOT_USERNAME   = os.getenv("BOT_USERNAME", "best_rent_nl_bot")
-BASE_URL       = os.getenv("BASE_URL", "https://your-app.up.railway.app")
-ADMIN_ID       = 6999400196
+_public_domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "")
+BASE_URL = (os.getenv("BASE_URL") or (f"https://{_public_domain}" if _public_domain else "")).rstrip("/")
+ADMIN_IDS = parse_admin_ids(os.getenv("TELEGRAM_ADMIN_IDS", ""))
+HOUSING_MODE = os.getenv("HOUSING_MODE", "pilot").strip().lower()
+ops = OpsMonitor()
 
 STANDARD_DELAY = 900   # 15 минут
 CHECK_INTERVAL = 300   # 5 минут
@@ -46,7 +52,7 @@ def get_headers():
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     }
 
-DB_PATH = "/data/bot.db"  # Railway persistent volume
+DB_PATH = os.getenv("DB_PATH", "/data/bot.db")  # Railway persistent volume
 
 # ================= ТЕКСТЫ =================
 
@@ -660,6 +666,8 @@ if MOLLIE_API_KEY:
     mollie.set_api_key(MOLLIE_API_KEY)
 
 async def create_payment(plan_key: str, user_id: int) -> str:
+    if not MOLLIE_API_KEY:
+        raise RuntimeError("Checkout is not configured.")
     price, plan_name, weeks = PLAN_PRICES[plan_key]
     payment = await asyncio.to_thread(mollie.payments.create, {
         "amount": {"currency": "EUR", "value": price},
@@ -677,20 +685,25 @@ async def create_payment(plan_key: str, user_id: int) -> str:
 
 # ================= ПАРСЕРЫ =================
 
-async def fetch(url: str) -> str | None:
+async def fetch(url: str, counters: dict | None = None) -> str | None:
     try:
         async with aiohttp.ClientSession(headers=get_headers()) as session:
             async with session.get(url, timeout=aiohttp.ClientTimeout(total=20), allow_redirects=True) as resp:
                 if resp.status == 200:
-                    return await resp.text()
-                logging.warning(f"[Parser] {url} → {resp.status}")
+                    body = await resp.text()
+                    if counters is not None:
+                        counters["source_ok"] += 1
+                    return body
+                logging.warning("[Parser] %s HTTP %s", urlparse(url).hostname, resp.status)
     except Exception as e:
-        logging.error(f"[Parser] {url} error: {e}")
+        logging.warning("[Parser] %s %s", urlparse(url).hostname, type(e).__name__)
+    if counters is not None:
+        counters["source_errors"] += 1
     return None
 
-async def parse_pararius(city: str, radius: int) -> list[tuple[str, str]]:
+async def parse_pararius(city: str, radius: int, counters: dict | None = None) -> list[tuple[str, str]]:
     url  = f"https://www.pararius.com/apartments/{city.lower()}/{radius}km"
-    html = await fetch(url)
+    html = await fetch(url, counters)
     if not html:
         return []
     soup = BeautifulSoup(html, "html.parser")
@@ -713,9 +726,9 @@ async def parse_pararius(city: str, radius: int) -> list[tuple[str, str]]:
     logging.info(f"[Pararius/{city}] {len(ads)}")
     return ads
 
-async def parse_kamernet(city: str, radius: int) -> list[tuple[str, str]]:
+async def parse_kamernet(city: str, radius: int, counters: dict | None = None) -> list[tuple[str, str]]:
     url  = f"https://kamernet.nl/en/for-rent/rooms-{city.lower()}?radius={radius}"
-    html = await fetch(url)
+    html = await fetch(url, counters)
     if not html:
         return []
     soup = BeautifulSoup(html, "html.parser")
@@ -734,9 +747,9 @@ async def parse_kamernet(city: str, radius: int) -> list[tuple[str, str]]:
     logging.info(f"[Kamernet/{city}] {len(ads)}")
     return ads
 
-async def parse_huurwoningen(city: str, radius: int) -> list[tuple[str, str]]:
+async def parse_huurwoningen(city: str, radius: int, counters: dict | None = None) -> list[tuple[str, str]]:
     url  = f"https://www.huurwoningen.nl/in/{city.lower()}/?radius={radius}"
-    html = await fetch(url)
+    html = await fetch(url, counters)
     if not html:
         return []
     soup = BeautifulSoup(html, "html.parser")
@@ -759,9 +772,9 @@ async def parse_huurwoningen(city: str, radius: int) -> list[tuple[str, str]]:
     logging.info(f"[Huurwoningen/{city}] {len(ads)}")
     return ads
 
-async def parse_funda(city: str, radius: int) -> list[tuple[str, str]]:
+async def parse_funda(city: str, radius: int, counters: dict | None = None) -> list[tuple[str, str]]:
     url  = f"https://www.funda.nl/zoeken/huur/?selected_area=%5B%22{city.lower()}%22%5D&radius={radius}"
-    html = await fetch(url)
+    html = await fetch(url, counters)
     if not html:
         return []
     soup = BeautifulSoup(html, "html.parser")
@@ -793,6 +806,26 @@ async def parse_funda(city: str, radius: int) -> list[tuple[str, str]]:
 bot = Bot(token=TELEGRAM_TOKEN)
 dp  = Dispatcher()
 
+
+class PilotAccess(BaseMiddleware):
+    async def __call__(self, handler, event, data):
+        if HOUSING_MODE == "live":
+            return await handler(event, data)
+        message = event.message if isinstance(event, types.CallbackQuery) else event
+        sender = getattr(event, "from_user", None)
+        if sender and sender.id in ADMIN_IDS and getattr(getattr(message, "chat", None), "type", None) == "private":
+            return await handler(event, data)
+        if isinstance(event, types.CallbackQuery):
+            await event.answer("The bot is in a private pilot.")
+        elif getattr(getattr(event, "chat", None), "type", None) == "private":
+            await event.answer("NL Housing Hunter is not open yet.")
+
+
+pilot_access = PilotAccess()
+dp.message.outer_middleware(pilot_access)
+dp.callback_query.outer_middleware(pilot_access)
+
+
 @dp.message(CommandStart())
 async def cmd_start(message: types.Message):
     await add_user(message.from_user.id)
@@ -802,31 +835,39 @@ async def cmd_start(message: types.Message):
     await set_field(message.from_user.id, "language", lang)
     await message.answer(t(lang, "welcome"), reply_markup=lang_keyboard(), parse_mode="HTML")
 
-@dp.message(Command("admin"))
+@dp.message(Command("admin", "debug"))
 async def cmd_admin(message: types.Message):
-    if message.from_user.id != ADMIN_ID:
+    if not private_operator(message, ADMIN_IDS):
         return
-    end = datetime.now() + timedelta(days=36500)
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("UPDATE users SET plan='Premium', subscription_end=?, night_mode=0 WHERE id=?",
-                         (end.strftime("%Y-%m-%d %H:%M:%S"), message.from_user.id))
-        await db.commit()
-    await message.answer("👑 <b>Admin: Premium навсегда активирован!</b>", parse_mode="HTML",
-                         reply_markup=main_keyboard("ru"))
+        cursor = await db.execute("SELECT COUNT(*) FROM users")
+        users = (await cursor.fetchone())[0]
+    state = ops.snapshot()
+    lines = [
+        "NL Housing Hunter • админ-статус",
+        f"Telegram: {'OK' if state['telegram_ok'] else 'ошибка'}",
+        f"Пользователей: {users}",
+        f"Последний успешный цикл: {state['last_success'] or 'ещё не было'}",
+        f"Последнее найденное объявление: {state['last_listing'] or 'не зафиксировано'}",
+        f"Последняя доставка подписчику: {state['last_delivery'] or 'не зафиксирована'}",
+        f"Ошибок циклов подряд: {state['consecutive_errors']}",
+        "/admin_test — пробное уведомление только себе",
+    ]
+    await message.answer("\n".join(lines))
 
-@dp.message(Command("debug"))
-async def cmd_debug(message: types.Message):
-    if message.from_user.id != ADMIN_ID:
+
+@dp.message(Command("admin_test"))
+async def cmd_admin_test(message: types.Message):
+    if not private_operator(message, ADMIN_IDS):
         return
-    async with aiosqlite.connect(DB_PATH) as db:
-        u  = await (await db.execute("SELECT * FROM users WHERE id=?", (message.from_user.id,))).fetchone()
-        t1 = await (await db.execute("SELECT COUNT(*) FROM users")).fetchone()
-        t2 = await (await db.execute("SELECT COUNT(*) FROM sent_ads")).fetchone()
-        t3 = await (await db.execute("SELECT COUNT(*) FROM pending_standard")).fetchone()
-    await message.answer(
-        f"<b>Debug</b>\n\nUser: {u}\nUsers: {t1[0]}\nSent ads: {t2[0]}\nPending: {t3[0]}",
-        parse_mode="HTML"
-    )
+    try:
+        await message.answer("Тест NL Housing Hunter: это пробное уведомление. Клиентам ничего не отправлено.")
+    except Exception:
+        ops.emit("admin_test_failed")
+        raise
+    ops.last_admin_test = utc_now()
+    ops.emit("admin_test_delivered")
+
 
 # --- Язык ---
 @dp.callback_query(F.data.startswith("lang_"))
@@ -1001,6 +1042,8 @@ async def handle_text(message: types.Message):
 # ================= WEBHOOK MOLLIE =================
 
 async def mollie_webhook(request: web.Request) -> web.Response:
+    if not MOLLIE_API_KEY:
+        return web.Response(status=503)
     try:
         data       = await request.post()
         payment_id = data.get("id")
@@ -1011,6 +1054,8 @@ async def mollie_webhook(request: web.Request) -> web.Response:
             info = await get_payment_info(payment_id)
             if info:
                 user_id, plan, weeks = info
+                if HOUSING_MODE != "live" and user_id not in ADMIN_IDS:
+                    return web.Response(status=200)
                 async with aiosqlite.connect(DB_PATH) as db:
                     await db.execute("BEGIN IMMEDIATE")
                     quote = await (await db.execute("SELECT amount FROM payment_quotes WHERE payment_id=?", (payment_id,))).fetchone()
@@ -1046,34 +1091,40 @@ async def mollie_webhook(request: web.Request) -> web.Response:
                         parse_mode="HTML"
                     )
                 except Exception as e:
-                    logging.error(f"[Webhook send] {e}")
+                    logging.error("Payment confirmation delivery failed: %s", type(e).__name__)
         return web.Response(status=200)
     except Exception as e:
-        logging.error(f"[Webhook] {e}")
+        logging.error("Payment webhook failed: %s", type(e).__name__)
         return web.Response(status=500)
 
 async def health(request: web.Request) -> web.Response:
-    return web.Response(text="OK")
+    healthy = ops.healthy(CHECK_INTERVAL)
+    return web.Response(text="OK" if healthy else "Unavailable", status=200 if healthy else 503)
 
 # ================= ПАРСЕР ЦИКЛ =================
 
-async def parse_and_send():
+async def parse_and_send(counters):
     async with aiosqlite.connect(DB_PATH) as db:
         cursor = await db.execute("SELECT id, language, city, radius, max_price, prop_type, plan, subscription_end, demo_used, night_mode FROM users")
         all_users = await cursor.fetchall()
 
-    active_users = [u for u in all_users if u[6] and u[7] and await has_active_subscription(u[0])]
+    active_users = [u for u in all_users if (HOUSING_MODE == "live" or u[0] in ADMIN_IDS)
+                    and u[6] and u[7] and await has_active_subscription(u[0])]
     if not active_users:
         return
 
     city_radius_pairs = list(set((u[2], u[3]) for u in active_users if u[2]))
 
     for city, radius in city_radius_pairs:
+        counters["searches"] += 1
         ads = {}
         for parser in (parse_pararius, parse_kamernet, parse_huurwoningen, parse_funda):
             await asyncio.sleep(random.uniform(1, 3))
-            for title, url in await parser(city, radius or 10):
+            for title, url in await parser(city, radius or 10, counters):
                 ads[url] = title
+        counters["listings"] += len(ads)
+        if ads:
+            ops.last_listing = utc_now()
         for user in active_users:
             user_id, lang, _, _, max_price, prop_type, plan = user[:7]
             if (user[2], user[3]) != (city, radius) or not should_notify(user):
@@ -1104,14 +1155,19 @@ async def parse_and_send():
                 msg = t(lang, "new_listing_premium").format(title=escape(title), url=escape(url), letter=escape(letter))
                 try:
                     await bot.send_message(user_id, msg, parse_mode="HTML", disable_web_page_preview=True)
+                    counters["sent"] += 1
+                    ops.last_delivery = utc_now()
                     async with aiosqlite.connect(DB_PATH) as db:
                         await db.execute("INSERT OR IGNORE INTO user_sent_ads VALUES (?,?,?)", (user_id, url, datetime.now().isoformat()))
                         await db.commit()
                     await asyncio.sleep(0.05)
-                except Exception:
-                    logging.exception("Listing delivery failed for user %s", user_id)
+                except Exception as e:
+                    counters["send_errors"] += 1
+                    logging.warning("Listing delivery or bookkeeping failed: %s", type(e).__name__)
 
-async def send_pending_standard():
+async def send_pending_standard(counters):
+    if HOUSING_MODE != "live":
+        return
     rows = await get_ready_pending()
     for _, user_id, title, url in rows:
         user = await get_user(user_id)
@@ -1124,9 +1180,12 @@ async def send_pending_standard():
         try:
             await bot.send_message(user_id, t(lang, "new_listing").format(title=title, url=url),
                                    parse_mode="HTML", disable_web_page_preview=True)
+            counters["sent"] += 1
+            ops.last_delivery = utc_now()
             await asyncio.sleep(0.05)
         except Exception as e:
-            logging.error(f"[Send Standard] {user_id}: {e}")
+            counters["send_errors"] += 1
+            logging.warning("Legacy notification delivery failed: %s", type(e).__name__)
 
 async def check_reminders():
     async with aiosqlite.connect(DB_PATH) as db:
@@ -1134,6 +1193,8 @@ async def check_reminders():
         users  = await cursor.fetchall()
 
     for user_id, lang, sub_end, plan in users:
+        if HOUSING_MODE != "live" and user_id not in ADMIN_IDS:
+            continue
         if not sub_end or not await has_active_subscription(user_id):
             continue
         try:
@@ -1149,20 +1210,32 @@ async def check_reminders():
                 await mark_reminder(user_id, "12h")
 
         except Exception as e:
-            logging.error(f"[Reminder] {user_id}: {e}")
+            logging.error("Subscription reminder failed: %s", type(e).__name__)
+
+async def check_telegram():
+    ops.last_telegram_check = utc_now()
+    try:
+        await asyncio.wait_for(bot.get_me(), timeout=12)
+        ops.telegram_ok = True
+    except Exception as e:
+        ops.telegram_ok = False
+        logging.warning("Telegram availability check: %s", type(e).__name__)
+
 
 async def scheduler():
-    logging.info("[Scheduler] started")
     await asyncio.sleep(15)
     while True:
+        counters = ops.begin()
         try:
-            logging.info("[Scheduler] cycle start")
-            await parse_and_send()
-            await send_pending_standard()
+            await check_telegram()
+            await parse_and_send(counters)
+            await send_pending_standard(counters)
             await check_reminders()
-            logging.info("[Scheduler] cycle done")
+            ok = ops.telegram_ok and (not counters["searches"] or counters["source_ok"] > 0) and not (counters["send_errors"] and not counters["sent"])
         except Exception as e:
-            logging.error(f"[Scheduler] {e}")
+            ok = False
+            logging.error("Scheduler cycle failed: %s", type(e).__name__)
+        ops.finish(counters, ok)
         await asyncio.sleep(CHECK_INTERVAL)
 
 # ================= ЗАПУСК =================
@@ -1170,6 +1243,22 @@ async def scheduler():
 async def main():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     await init_db()
+    if not ADMIN_IDS:
+        raise RuntimeError("Set TELEGRAM_ADMIN_IDS before launch.")
+    if HOUSING_MODE not in {"pilot", "live"}:
+        raise RuntimeError("HOUSING_MODE must be pilot or live.")
+    if HOUSING_MODE == "pilot" and MOLLIE_API_KEY and not MOLLIE_API_KEY.startswith("test_"):
+        raise RuntimeError("Pilot only permits a Mollie test key.")
+    if HOUSING_MODE == "live" and not (MOLLIE_API_KEY or "").startswith("live_"):
+        raise RuntimeError("Live checkout requires a Mollie live key.")
+    base = urlparse(BASE_URL)
+    if MOLLIE_API_KEY and (base.scheme != "https" or not base.hostname):
+        raise RuntimeError("Payments require a real HTTPS BASE_URL.")
+    await check_telegram()
+    if not ops.telegram_ok:
+        raise RuntimeError("Telegram authorization or API unavailable.")
+    ops.started = utc_now()
+    ops.emit("startup", mode=HOUSING_MODE, payments_configured=bool(MOLLIE_API_KEY))
 
     app = web.Application()
     app.router.add_post("/webhook/mollie", mollie_webhook)
@@ -1182,8 +1271,13 @@ async def main():
     await site.start()
     logging.info(f"[Server] port {port}")
 
-    asyncio.create_task(scheduler())
-    await dp.start_polling(bot)
+    scheduler_task = asyncio.create_task(scheduler())
+    try:
+        await dp.start_polling(bot)
+    finally:
+        scheduler_task.cancel()
+        await asyncio.gather(scheduler_task, return_exceptions=True)
+        await runner.cleanup()
 
 if __name__ == "__main__":
     asyncio.run(main())
