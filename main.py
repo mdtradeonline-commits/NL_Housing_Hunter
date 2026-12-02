@@ -15,6 +15,7 @@ from aiogram.types import (
 )
 from mollie.api.client import Client
 from datetime import datetime, timedelta
+from calendar import monthrange
 
 logging.basicConfig(level=logging.INFO)
 
@@ -55,12 +56,12 @@ TEXTS = {
         "radius_set": "✅ Radius: <b>{radius} km</b> around {city}",
         "choose_price": "💶 Choose max rent price:",
         "choose_type": "🏠 Choose property type:",
-        "choose_plan": "€9.99 for 28 days. No free trial. Alerts 24/7, rental letter included.",
+        "choose_plan": "€9.99 per month. No free trial. Alerts 24/7, rental letter included.",
         "sub_active": "✅ <b>Subscription active</b>\n\nPlan: {plan}\nExpires: {date}\nDays left: {days}",
         "sub_none": "❌ <b>No active subscription</b>\n\nChoose a plan to start receiving alerts:",
         "new_listing": "🏠 <b>New listing!</b>\n\n{title}\n\n🔗 {url}",
         "new_listing_premium": "👑 <b>New listing!</b>\n\n{title}\n\n🔗 {url}\n\n✉️ <b>Ready-made letter to landlord:</b>\n\n{letter}",
-        "payment_link": "💳 <b>{plan} — {weeks} weeks (€{price})</b>\n\n👉 <a href='{link}'>Pay now</a>\n\nSubscription activates automatically after payment.",
+        "payment_link": "💳 <b>{plan} — 1 month (€{price})</b>\n\n👉 <a href='{link}'>Pay now</a>\n\nSubscription activates automatically after payment.",
         "payment_ok": "✅ <b>Payment confirmed!</b>\n\nYour {plan} subscription is active until {date}.",
         "payment_error": "❌ Payment error. Please try again.",
         "remind_24h": "⏰ <b>Your subscription expires in 24 hours!</b>\n\nRenew now to keep receiving alerts.",
@@ -133,12 +134,12 @@ TEXTS = {
         "radius_set": "✅ Radius: <b>{radius} km</b> rondom {city}",
         "choose_price": "💶 Kies maximale huurprijs:",
         "choose_type": "🏠 Kies type woning:",
-        "choose_plan": "€9,99 voor 28 dagen. Geen gratis proefperiode. Meldingen 24/7, huurbrief inbegrepen.",
+        "choose_plan": "€9,99 per maand. Geen gratis proefperiode. Meldingen 24/7, huurbrief inbegrepen.",
         "sub_active": "✅ <b>Abonnement actief</b>\n\nAbonnement: {plan}\nVerloopt: {date}\nDagen over: {days}",
         "sub_none": "❌ <b>Geen actief abonnement</b>\n\nKies een abonnement om meldingen te ontvangen:",
         "new_listing": "🏠 <b>Nieuwe woning!</b>\n\n{title}\n\n🔗 {url}",
         "new_listing_premium": "👑 <b>Nieuwe woning!</b>\n\n{title}\n\n🔗 {url}\n\n✉️ <b>Kant-en-klare brief aan verhuurder:</b>\n\n{letter}",
-        "payment_link": "💳 <b>{plan} — {weeks} weken (€{price})</b>\n\n👉 <a href='{link}'>Nu betalen</a>\n\nAbonnement wordt automatisch geactiveerd na betaling.",
+        "payment_link": "💳 <b>{plan} — 1 maand (€{price})</b>\n\n👉 <a href='{link}'>Nu betalen</a>\n\nAbonnement wordt automatisch geactiveerd na betaling.",
         "payment_ok": "✅ <b>Betaling bevestigd!</b>\n\nJe {plan} abonnement is actief tot {date}.",
         "payment_error": "❌ Betalingsfout. Probeer het opnieuw.",
         "remind_24h": "⏰ <b>Je abonnement verloopt over 24 uur!</b>\n\nVerleng nu om meldingen te blijven ontvangen.",
@@ -211,12 +212,12 @@ TEXTS = {
         "radius_set": "✅ Радиус: <b>{radius} км</b> вокруг {city}",
         "choose_price": "💶 Выбери максимальную цену аренды:",
         "choose_type": "🏠 Выбери тип жилья:",
-        "choose_plan": "€9,99 за 28 дней. Без пробного периода. Уведомления 24/7 и шаблон письма.",
+        "choose_plan": "€9,99 в месяц. Без пробного периода. Уведомления 24/7 и шаблон письма.",
         "sub_active": "✅ <b>Подписка активна</b>\n\nПлан: {plan}\nДо: {date}\nОсталось дней: {days}",
         "sub_none": "❌ <b>Нет активной подписки</b>\n\nВыбери план чтобы начать получать объявления:",
         "new_listing": "🏠 <b>Новое объявление!</b>\n\n{title}\n\n🔗 {url}",
         "new_listing_premium": "👑 <b>Новое объявление!</b>\n\n{title}\n\n🔗 {url}\n\n✉️ <b>Готовое письмо лендлорду:</b>\n\n{letter}",
-        "payment_link": "💳 <b>{plan} — {weeks} нед. (€{price})</b>\n\n👉 <a href='{link}'>Оплатить</a>\n\nПодписка активируется автоматически после оплаты.",
+        "payment_link": "💳 <b>{plan} — 1 месяц (€{price})</b>\n\n👉 <a href='{link}'>Оплатить</a>\n\nПодписка активируется автоматически после оплаты.",
         "payment_ok": "✅ <b>Оплата подтверждена!</b>\n\nПодписка {plan} активна до {date}.",
         "payment_error": "❌ Ошибка оплаты. Попробуй ещё раз.",
         "remind_24h": "⏰ <b>Твоя подписка истекает через 24 часа!</b>\n\nПродли сейчас чтобы продолжать получать объявления.",
@@ -523,7 +524,7 @@ def type_keyboard(city: str, radius: int, price: int, lang: str):
     ])
 
 def plan_keyboard(lang: str, demo_used: bool = False):
-    labels = {"en": "Subscribe / renew — €9.99 / 28 days", "nl": "Abonneren / verlengen — €9,99 / 28 dagen", "ru": "Подписка / продление — €9,99 / 28 дней"}
+    labels = {"en": "Subscribe / renew — €9.99 / month", "nl": "Abonneren / verlengen — €9,99 / maand", "ru": "Подписка / продление — €9,99 / месяц"}
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=labels.get(lang, labels["en"]), callback_data="plan_paid_4w")]])
 
 def main_keyboard(lang: str):
@@ -561,7 +562,7 @@ async def create_payment(plan_key: str, user_id: int) -> str:
     price, plan_name, weeks = PLAN_PRICES[plan_key]
     payment = await asyncio.to_thread(mollie.payments.create, {
         "amount": {"currency": "EUR", "value": price},
-        "description": f"NL Housing Hunter — {plan_name} {weeks}w",
+        "description": "NL Housing Hunter — 1 month",
         "redirectUrl": f"https://t.me/{BOT_USERNAME}",
         "webhookUrl":  f"{BASE_URL}/webhook/mollie",
         "method": ["ideal", "bancontact", "banktransfer", "paypal", "creditcard", "applepay"],
@@ -920,7 +921,9 @@ async def mollie_webhook(request: web.Request) -> web.Response:
                     base = datetime.now()
                     if row[0]:
                         base = max(base, datetime.strptime(row[0], "%Y-%m-%d %H:%M:%S"))
-                    end = base + timedelta(days=28)
+                    year = base.year + (base.month == 12)
+                    month = base.month % 12 + 1
+                    end = base.replace(year=year, month=month, day=min(base.day, monthrange(year, month)[1]))
                     await db.execute("UPDATE users SET plan=?, subscription_end=?, night_mode=-1 WHERE id=?", (plan, end.strftime("%Y-%m-%d %H:%M:%S"), user_id))
                     await db.execute("INSERT INTO applied_payments VALUES (?)", (payment_id,))
                     await db.execute("DELETE FROM reminders WHERE user_id=?", (user_id,))
