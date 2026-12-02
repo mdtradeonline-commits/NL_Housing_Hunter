@@ -287,6 +287,107 @@ TEXTS = {
     }
 }
 
+# Additional locale navigation; untranslated keys fall back to English.
+TEXTS.update({
+    "pl": {
+        "choose_city": "Wybierz miasto:",
+        "choose_radius": "Wybierz promień wyszukiwania:",
+        "choose_price": "Wybierz maksymalny czynsz:",
+        "choose_type": "Wybierz rodzaj mieszkania:",
+        "choose_plan": "9,99 € miesięcznie. Bez okresu próbnego.",
+        "btn_my_sub": "Moja subskrypcja",
+        "btn_change_city": "Zmień miasto",
+        "btn_change_lang": "Język",
+        "btn_info": "Informacje i FAQ",
+        "btn_night_mode": "Tryb nocny"
+    },
+    "uk": {
+        "choose_city": "Виберіть місто:",
+        "choose_radius": "Виберіть радіус пошуку:",
+        "choose_price": "Виберіть максимальну орендну плату:",
+        "choose_type": "Виберіть тип житла:",
+        "choose_plan": "9,99 € на місяць. Без пробного періоду.",
+        "btn_my_sub": "Моя підписка",
+        "btn_change_city": "Змінити місто",
+        "btn_change_lang": "Мова",
+        "btn_info": "Інформація та FAQ",
+        "btn_night_mode": "Нічний режим"
+    },
+    "ro": {
+        "choose_city": "Alege orașul:",
+        "choose_radius": "Alege raza de căutare:",
+        "choose_price": "Alege chiria maximă:",
+        "choose_type": "Alege tipul locuinței:",
+        "choose_plan": "9,99 € pe lună. Fără perioadă de probă.",
+        "btn_my_sub": "Abonamentul meu",
+        "btn_change_city": "Schimbă orașul",
+        "btn_change_lang": "Limbă",
+        "btn_info": "Informații și FAQ",
+        "btn_night_mode": "Mod nocturn"
+    },
+    "bg": {
+        "choose_city": "Изберете град:",
+        "choose_radius": "Изберете радиус:",
+        "choose_price": "Изберете максимален наем:",
+        "choose_type": "Изберете вид жилище:",
+        "choose_plan": "9,99 € на месец. Без пробен период.",
+        "btn_my_sub": "Моят абонамент",
+        "btn_change_city": "Смени града",
+        "btn_change_lang": "Език",
+        "btn_info": "Информация и FAQ",
+        "btn_night_mode": "Нощен режим"
+    },
+    "es": {
+        "choose_city": "Elige tu ciudad:",
+        "choose_radius": "Elige el radio de búsqueda:",
+        "choose_price": "Elige el alquiler máximo:",
+        "choose_type": "Elige el tipo de vivienda:",
+        "choose_plan": "9,99 € al mes. Sin prueba gratuita.",
+        "btn_my_sub": "Mi suscripción",
+        "btn_change_city": "Cambiar ciudad",
+        "btn_change_lang": "Idioma",
+        "btn_info": "Información y FAQ",
+        "btn_night_mode": "Modo nocturno"
+    },
+    "tr": {
+        "choose_city": "Şehir seçin:",
+        "choose_radius": "Arama yarıçapını seçin:",
+        "choose_price": "Azami kirayı seçin:",
+        "choose_type": "Konut türünü seçin:",
+        "choose_plan": "Aylık 9,99 €. Ücretsiz deneme yok.",
+        "btn_my_sub": "Aboneliğim",
+        "btn_change_city": "Şehri değiştir",
+        "btn_change_lang": "Dil",
+        "btn_info": "Bilgi ve SSS",
+        "btn_night_mode": "Gece modu"
+    },
+    "pt": {
+        "choose_city": "Escolha a cidade:",
+        "choose_radius": "Escolha o raio de pesquisa:",
+        "choose_price": "Escolha a renda máxima:",
+        "choose_type": "Escolha o tipo de habitação:",
+        "choose_plan": "9,99 € por mês. Sem período experimental.",
+        "btn_my_sub": "A minha subscrição",
+        "btn_change_city": "Mudar cidade",
+        "btn_change_lang": "Idioma",
+        "btn_info": "Informações e FAQ",
+        "btn_night_mode": "Modo noturno"
+    },
+    "hu": {
+        "choose_city": "Válasszon várost:",
+        "choose_radius": "Válasszon keresési sugarat:",
+        "choose_price": "Válassza ki a maximális bérleti díjat:",
+        "choose_type": "Válasszon ingatlantípust:",
+        "choose_plan": "Havi 9,99 €. Nincs próbaidőszak.",
+        "btn_my_sub": "Előfizetésem",
+        "btn_change_city": "Város módosítása",
+        "btn_change_lang": "Nyelv",
+        "btn_info": "Információ és GYIK",
+        "btn_night_mode": "Éjszakai mód"
+    }
+})
+LANGUAGE_NAMES = {"nl":"Nederlands","en":"English","ru":"Русский","pl":"Polski","uk":"Українська","ro":"Română","bg":"Български","es":"Español","tr":"Türkçe","pt":"Português","hu":"Magyar"}
+
 CITIES = [
     "Amsterdam", "Rotterdam", "Den Haag", "Utrecht",
     "Eindhoven", "Groningen", "Tilburg", "Almere",
@@ -474,11 +575,8 @@ def should_notify(user: tuple) -> bool:
 # ================= КЛАВИАТУРЫ =================
 
 def lang_keyboard():
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🇬🇧 English",   callback_data="lang_en"),
-        InlineKeyboardButton(text="🇳🇱 Nederlands", callback_data="lang_nl"),
-        InlineKeyboardButton(text="🇷🇺 Русский",   callback_data="lang_ru"),
-    ]])
+    buttons = [InlineKeyboardButton(text=name, callback_data=f"lang_{code}") for code, name in LANGUAGE_NAMES.items()]
+    return InlineKeyboardMarkup(inline_keyboard=[buttons[i:i+2] for i in range(0, len(buttons), 2)])
 
 def city_keyboard():
     rows = []
@@ -698,7 +796,11 @@ dp  = Dispatcher()
 @dp.message(CommandStart())
 async def cmd_start(message: types.Message):
     await add_user(message.from_user.id)
-    await message.answer(t("en", "welcome"), reply_markup=lang_keyboard(), parse_mode="HTML")
+    user = await get_user(message.from_user.id)
+    detected = (message.from_user.language_code or "en").split("-")[0].lower()
+    lang = user[1] if user and user[2] else detected if detected in LANGUAGE_NAMES else "en"
+    await set_field(message.from_user.id, "language", lang)
+    await message.answer(t(lang, "welcome"), reply_markup=lang_keyboard(), parse_mode="HTML")
 
 @dp.message(Command("admin"))
 async def cmd_admin(message: types.Message):
@@ -730,6 +832,9 @@ async def cmd_debug(message: types.Message):
 @dp.callback_query(F.data.startswith("lang_"))
 async def cb_language(cb: types.CallbackQuery):
     lang = cb.data.split("_")[1]
+    if lang not in LANGUAGE_NAMES:
+        await cb.answer()
+        return
     await set_field(cb.from_user.id, "language", lang)
     await cb.message.edit_text(t(lang, "choose_city"), reply_markup=city_keyboard(), parse_mode="HTML")
     await cb.answer()
@@ -850,7 +955,7 @@ async def handle_text(message: types.Message):
     text = message.text
 
     # Моя подписка
-    if text in [t(l, "btn_my_sub") for l in ["en", "nl", "ru"]]:
+    if text in [t(l, "btn_my_sub") for l in LANGUAGE_NAMES]:
         if await has_active_subscription(message.from_user.id):
             end_dt    = datetime.strptime(user[7], "%Y-%m-%d %H:%M:%S")
             days_left = max((end_dt - datetime.now()).days, 0)
@@ -863,17 +968,17 @@ async def handle_text(message: types.Message):
         return
 
     # Сменить город
-    if text in [t(l, "btn_change_city") for l in ["en", "nl", "ru"]]:
+    if text in [t(l, "btn_change_city") for l in LANGUAGE_NAMES]:
         await message.answer(t(lang, "choose_city"), reply_markup=city_keyboard(), parse_mode="HTML")
         return
 
     # Язык
-    if text in [t(l, "btn_change_lang") for l in ["en", "nl", "ru"]]:
+    if text in [t(l, "btn_change_lang") for l in LANGUAGE_NAMES]:
         await message.answer(t("en", "welcome"), reply_markup=lang_keyboard(), parse_mode="HTML")
         return
 
     # Ночной режим
-    if text in [t(l, "btn_night_mode") for l in ["en", "nl", "ru"]]:
+    if text in [t(l, "btn_night_mode") for l in LANGUAGE_NAMES]:
         current = user[9]  # -1=default, 0=24/7, 1=night
         plan    = user[6]
         # toggle
@@ -889,7 +994,7 @@ async def handle_text(message: types.Message):
         return
 
     # Info
-    if text in [t(l, "btn_info") for l in ["en", "nl", "ru"]]:
+    if text in [t(l, "btn_info") for l in LANGUAGE_NAMES]:
         await message.answer(t(lang, "info_msg"), reply_markup=info_keyboard(lang), parse_mode="HTML")
         return
 
