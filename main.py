@@ -16,6 +16,8 @@ from aiogram.types import (
 from mollie.api.client import Client
 from datetime import datetime, timedelta
 from calendar import monthrange
+from html import escape
+from zoneinfo import ZoneInfo
 
 logging.basicConfig(level=logging.INFO)
 
@@ -337,6 +339,7 @@ async def init_db():
                 PRIMARY KEY (user_id, remind_type)
             );
         """)
+        await db.execute("CREATE TABLE IF NOT EXISTS user_sent_ads (user_id INTEGER, url TEXT, sent_at TEXT, PRIMARY KEY(user_id,url))")
         await db.execute("CREATE TABLE IF NOT EXISTS applied_payments (payment_id TEXT PRIMARY KEY)")
         await db.execute("CREATE TABLE IF NOT EXISTS payment_quotes (payment_id TEXT PRIMARY KEY, amount TEXT NOT NULL)")
         await db.commit()
@@ -452,7 +455,7 @@ async def clear_reminders(user_id: int):
         await db.commit()
 
 def is_night_hours() -> bool:
-    now = datetime.now().hour
+    now = datetime.now(ZoneInfo("Europe/Amsterdam")).hour
     return now < 8 or now >= 23
 
 def should_notify(user: tuple) -> bool:
@@ -960,45 +963,48 @@ async def parse_and_send():
 
     city_radius_pairs = list(set((u[2], u[3]) for u in active_users if u[2]))
 
-    all_ads = []
     for city, radius in city_radius_pairs:
-        radius = radius or 10
-        await asyncio.sleep(random.uniform(1, 3))
-        all_ads += await parse_pararius(city, radius)
-        await asyncio.sleep(random.uniform(1, 3))
-        all_ads += await parse_kamernet(city, radius)
-        await asyncio.sleep(random.uniform(1, 3))
-        all_ads += await parse_huurwoningen(city, radius)
-        await asyncio.sleep(random.uniform(1, 3))
-        all_ads += await parse_funda(city, radius)
-
-    for title, url in all_ads:
-        if await ad_exists(url):
-            continue
-        await save_ad(url)
-
+        ads = {}
+        for parser in (parse_pararius, parse_kamernet, parse_huurwoningen, parse_funda):
+            await asyncio.sleep(random.uniform(1, 3))
+            for title, url in await parser(city, radius or 10):
+                ads[url] = title
         for user in active_users:
-            user_id, lang, city, radius, max_price, prop_type, plan = user[0], user[1], user[2], user[3], user[4], user[5], user[6]
-
-            if not should_notify(user):
+            user_id, lang, _, _, max_price, prop_type, plan = user[:7]
+            if (user[2], user[3]) != (city, radius) or not should_notify(user):
                 continue
-
-            # Фильтр по цене
-            if max_price and max_price > 0:
-                found = re.findall(r"[€$]\s*(\d+)", title)
-                if found and int(found[0]) > max_price:
+            for url, title in ads.items():
+                if not url.startswith("https://"):
                     continue
-
-            if plan == "Premium":
+                # Unknown prices and property types are not treated as verified matches.
+                price_match = re.search(r"€\s*(\d[\d., ]*)", title)
+                if max_price:
+                    if not price_match:
+                        continue
+                    raw = price_match.group(1).strip().replace(" ", "")
+                    raw = re.sub(r"[.,](?=\d{3}(?:[.,]|$))", "", raw).replace(",", ".")
+                    try:
+                        if float(raw) > max_price:
+                            continue
+                    except ValueError:
+                        continue
+                if prop_type != "any":
+                    patterns = {"room": r"\b(room|kamer)\b", "apartment": r"\b(apartment|appartement|flat)\b", "house": r"\b(house|huis|woning)\b"}
+                    if not re.search(patterns.get(prop_type, r"(?!)"), title, re.I):
+                        continue
+                async with aiosqlite.connect(DB_PATH) as db:
+                    if await (await db.execute("SELECT 1 FROM user_sent_ads WHERE user_id=? AND url=?", (user_id, url))).fetchone():
+                        continue
                 letter = t("nl" if lang == "nl" else "en", "letter")
-                text   = t(lang, "new_listing_premium").format(title=title, url=url, letter=letter)
+                msg = t(lang, "new_listing_premium").format(title=escape(title), url=escape(url), letter=escape(letter))
                 try:
-                    await bot.send_message(user_id, text, parse_mode="HTML", disable_web_page_preview=True)
+                    await bot.send_message(user_id, msg, parse_mode="HTML", disable_web_page_preview=True)
+                    async with aiosqlite.connect(DB_PATH) as db:
+                        await db.execute("INSERT OR IGNORE INTO user_sent_ads VALUES (?,?,?)", (user_id, url, datetime.now().isoformat()))
+                        await db.commit()
                     await asyncio.sleep(0.05)
-                except Exception as e:
-                    logging.error(f"[Send Premium] {user_id}: {e}")
-            elif plan == "Standard":
-                await add_pending_standard(user_id, title, url)
+                except Exception:
+                    logging.exception("Listing delivery failed for user %s", user_id)
 
 async def send_pending_standard():
     rows = await get_ready_pending()
