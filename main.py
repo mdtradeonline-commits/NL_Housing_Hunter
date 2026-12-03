@@ -795,24 +795,28 @@ dp  = Dispatcher()
 
 @dp.message(CommandStart())
 async def cmd_start(message: types.Message):
-    await add_user(message.from_user.id)
     user = await get_user(message.from_user.id)
-    detected = (message.from_user.language_code or "en").split("-")[0].lower()
-    lang = user[1] if user and user[2] else detected if detected in LANGUAGE_NAMES else "en"
-    await set_field(message.from_user.id, "language", lang)
+    if user is None:
+        await add_user(message.from_user.id)
+        detected = (message.from_user.language_code or "en").split("-")[0].lower()
+        lang = detected if detected in LANGUAGE_NAMES else "en"
+        await set_field(message.from_user.id, "language", lang)
+    else:
+        lang = user[1] if user[1] in LANGUAGE_NAMES else "en"
     await message.answer(t(lang, "welcome"), reply_markup=lang_keyboard(), parse_mode="HTML")
 
 @dp.message(Command("admin"))
 async def cmd_admin(message: types.Message):
     if message.from_user.id != ADMIN_ID:
         return
-    end = datetime.now() + timedelta(days=36500)
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("UPDATE users SET plan='Premium', subscription_end=?, night_mode=0 WHERE id=?",
-                         (end.strftime("%Y-%m-%d %H:%M:%S"), message.from_user.id))
-        await db.commit()
-    await message.answer("👑 <b>Admin: Premium навсегда активирован!</b>", parse_mode="HTML",
-                         reply_markup=main_keyboard("ru"))
+        total = (await (await db.execute("SELECT COUNT(*) FROM users")).fetchone())[0]
+        active = (await (await db.execute("SELECT COUNT(*) FROM users WHERE plan IS NOT NULL AND subscription_end > ?", (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),))).fetchone())[0]
+        paid = (await (await db.execute("SELECT COUNT(*) FROM applied_payments")).fetchone())[0]
+        deliveries = (await (await db.execute("SELECT COUNT(*) FROM user_sent_ads")).fetchone())[0]
+    await message.answer(
+        f"NL Housing Hunter — Admin\nUsers: {total}\nActive entitlements: {active}\nApplied payments: {paid}\nDelivered listings: {deliveries}"
+    )
 
 @dp.message(Command("debug"))
 async def cmd_debug(message: types.Message):
