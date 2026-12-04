@@ -465,27 +465,10 @@ async def set_field(user_id: int, field: str, value):
 
 
 
-async def update_subscription(user_id: int, plan: str, weeks: int):
-    async with aiosqlite.connect(DB_PATH) as db:
-        cursor = await db.execute("SELECT subscription_end FROM users WHERE id=?", (user_id,))
-        row = await cursor.fetchone()
-    base = datetime.now()
-    if row and row[0]:
-        try:
-            dt = datetime.strptime(row[0], "%Y-%m-%d %H:%M:%S")
-            if dt > base:
-                base = dt
-        except:
-            pass
-    end = base + timedelta(weeks=weeks)
-    # night_mode default: -1 = not set (Premium=24/7, Standard=night)
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(
-            "UPDATE users SET plan=?, subscription_end=?, night_mode=-1 WHERE id=?",
-            (plan, end.strftime("%Y-%m-%d %H:%M:%S"), user_id)
-        )
-        await db.commit()
-    return end
+def add_calendar_month(base: datetime) -> datetime:
+    year = base.year + (base.month == 12)
+    month = base.month % 12 + 1
+    return base.replace(year=year, month=month, day=min(base.day, monthrange(year, month)[1]))
 
 async def has_active_subscription(user_id: int) -> bool:
     async with aiosqlite.connect(DB_PATH) as db:
@@ -1033,9 +1016,7 @@ async def mollie_webhook(request: web.Request) -> web.Response:
                     base = datetime.now()
                     if row[0]:
                         base = max(base, datetime.strptime(row[0], "%Y-%m-%d %H:%M:%S"))
-                    year = base.year + (base.month == 12)
-                    month = base.month % 12 + 1
-                    end = base.replace(year=year, month=month, day=min(base.day, monthrange(year, month)[1]))
+                    end = add_calendar_month(base)
                     await db.execute("UPDATE users SET plan=?, subscription_end=?, night_mode=-1 WHERE id=?", (plan, end.strftime("%Y-%m-%d %H:%M:%S"), user_id))
                     await db.execute("INSERT INTO applied_payments VALUES (?)", (payment_id,))
                     await db.execute("DELETE FROM reminders WHERE user_id=?", (user_id,))
