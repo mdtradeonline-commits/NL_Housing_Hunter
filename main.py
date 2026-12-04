@@ -15,6 +15,9 @@ from aiogram.types import (
 )
 from mollie.api.client import Client
 from datetime import datetime, timedelta
+from calendar import monthrange
+from html import escape
+from zoneinfo import ZoneInfo
 
 logging.basicConfig(level=logging.INFO)
 
@@ -55,26 +58,12 @@ TEXTS = {
         "radius_set": "✅ Radius: <b>{radius} km</b> around {city}",
         "choose_price": "💶 Choose max rent price:",
         "choose_type": "🏠 Choose property type:",
-        "choose_plan": (
-            "💎 <b>Choose your plan:</b>\n\n"
-            "🆓 <b>Demo</b> — 24 hours free\n\n"
-            "📦 <b>Standard</b> — €15.90 / 4 weeks\n"
-            "• Links to new listings\n"
-            "• 15 min after Premium\n"
-            "• Notifications 08:00–23:00\n\n"
-            "👑 <b>Premium</b>\n"
-            "• First to get listings\n"
-            "• Ready-made letter to landlord\n"
-            "• 24/7 notifications\n"
-            "• 2 weeks — €19.90\n"
-            "• 4 weeks — €29.90"
-        ),
-        "demo_activated": "✅ <b>Demo activated!</b>\n\nYou have 24 hours of free Premium access.\nGood luck with your search!",
+        "choose_plan": "€9.99 per month. No free trial. Alerts 24/7, rental letter included.",
         "sub_active": "✅ <b>Subscription active</b>\n\nPlan: {plan}\nExpires: {date}\nDays left: {days}",
         "sub_none": "❌ <b>No active subscription</b>\n\nChoose a plan to start receiving alerts:",
         "new_listing": "🏠 <b>New listing!</b>\n\n{title}\n\n🔗 {url}",
         "new_listing_premium": "👑 <b>New listing!</b>\n\n{title}\n\n🔗 {url}\n\n✉️ <b>Ready-made letter to landlord:</b>\n\n{letter}",
-        "payment_link": "💳 <b>{plan} — {weeks} weeks (€{price})</b>\n\n👉 <a href='{link}'>Pay now</a>\n\nSubscription activates automatically after payment.",
+        "payment_link": "💳 <b>{plan} — 1 month (€{price})</b>\n\n👉 <a href='{link}'>Pay now</a>\n\nSubscription activates automatically after payment.",
         "payment_ok": "✅ <b>Payment confirmed!</b>\n\nYour {plan} subscription is active until {date}.",
         "payment_error": "❌ Payment error. Please try again.",
         "remind_24h": "⏰ <b>Your subscription expires in 24 hours!</b>\n\nRenew now to keep receiving alerts.",
@@ -82,10 +71,10 @@ TEXTS = {
         "night_mode_on": "🌙 Night mode enabled (08:00–23:00)",
         "night_mode_off": "🌟 24/7 mode enabled",
         "settings_saved": "✅ Settings saved: <b>{city}</b> | {radius}km | {price} | {prop_type}",
-        "btn_demo": "🆓 Demo (24h free)",
-        "btn_std_4w": "📦 Standard — 4 weeks €15.90",
-        "btn_prm_2w": "👑 Premium — 2 weeks €19.90",
-        "btn_prm_4w": "👑 Premium — 4 weeks €29.90",
+
+
+
+
         "btn_my_sub": "📋 My subscription",
         "btn_change_city": "📍 Change city",
         "btn_change_lang": "🌍 Language",
@@ -109,17 +98,7 @@ TEXTS = {
             "[YOUR NAME]\n"
             "[YOUR PHONE NUMBER]"
         ),
-        "faq": (
-            "<b>❓ FAQ</b>\n\n"
-            "<b>How fast are alerts?</b>\n"
-            "Premium: within seconds. Standard: 15-min delay.\n\n"
-            "<b>What is the ready-made letter?</b>\n"
-            "A professional rental cover letter in English. Replace [YOUR NAME] and [YOUR PHONE NUMBER] before sending.\n\n"
-            "<b>Does the bot guarantee a house?</b>\n"
-            "No — it's a monitoring tool. Speed is the advantage.\n\n"
-            "<b>What sites are monitored?</b>\n"
-            "Pararius, Kamernet, Huurwoningen and Funda."
-        ),
+        "faq": "Listings are checked periodically. Delivery depends on source availability.",
         "disclaimer": (
             "<b>⚖️ Disclaimer</b>\n\n"
             "This bot is independent and NOT affiliated with Pararius, Kamernet, Huurwoningen or Funda.\n\n"
@@ -157,26 +136,12 @@ TEXTS = {
         "radius_set": "✅ Radius: <b>{radius} km</b> rondom {city}",
         "choose_price": "💶 Kies maximale huurprijs:",
         "choose_type": "🏠 Kies type woning:",
-        "choose_plan": (
-            "💎 <b>Kies je abonnement:</b>\n\n"
-            "🆓 <b>Demo</b> — 24 uur gratis\n\n"
-            "📦 <b>Standaard</b> — €15,90 / 4 weken\n"
-            "• Links naar nieuwe woningen\n"
-            "• 15 min na Premium\n"
-            "• Meldingen 08:00–23:00\n\n"
-            "👑 <b>Premium</b>\n"
-            "• Als eerste nieuwe woningen\n"
-            "• Kant-en-klare brief aan verhuurder\n"
-            "• 24/7 meldingen\n"
-            "• 2 weken — €19,90\n"
-            "• 4 weken — €29,90"
-        ),
-        "demo_activated": "✅ <b>Demo geactiveerd!</b>\n\nJe hebt 24 uur gratis Premium toegang.\nVeel succes met zoeken!",
+        "choose_plan": "€9,99 per maand. Geen gratis proefperiode. Meldingen 24/7, huurbrief inbegrepen.",
         "sub_active": "✅ <b>Abonnement actief</b>\n\nAbonnement: {plan}\nVerloopt: {date}\nDagen over: {days}",
         "sub_none": "❌ <b>Geen actief abonnement</b>\n\nKies een abonnement om meldingen te ontvangen:",
         "new_listing": "🏠 <b>Nieuwe woning!</b>\n\n{title}\n\n🔗 {url}",
         "new_listing_premium": "👑 <b>Nieuwe woning!</b>\n\n{title}\n\n🔗 {url}\n\n✉️ <b>Kant-en-klare brief aan verhuurder:</b>\n\n{letter}",
-        "payment_link": "💳 <b>{plan} — {weeks} weken (€{price})</b>\n\n👉 <a href='{link}'>Nu betalen</a>\n\nAbonnement wordt automatisch geactiveerd na betaling.",
+        "payment_link": "💳 <b>{plan} — 1 maand (€{price})</b>\n\n👉 <a href='{link}'>Nu betalen</a>\n\nAbonnement wordt automatisch geactiveerd na betaling.",
         "payment_ok": "✅ <b>Betaling bevestigd!</b>\n\nJe {plan} abonnement is actief tot {date}.",
         "payment_error": "❌ Betalingsfout. Probeer het opnieuw.",
         "remind_24h": "⏰ <b>Je abonnement verloopt over 24 uur!</b>\n\nVerleng nu om meldingen te blijven ontvangen.",
@@ -184,10 +149,10 @@ TEXTS = {
         "night_mode_on": "🌙 Nachtmodus ingeschakeld (08:00–23:00)",
         "night_mode_off": "🌟 24/7 modus ingeschakeld",
         "settings_saved": "✅ Instellingen opgeslagen: <b>{city}</b> | {radius}km | {price} | {prop_type}",
-        "btn_demo": "🆓 Demo (24u gratis)",
-        "btn_std_4w": "📦 Standaard — 4 weken €15,90",
-        "btn_prm_2w": "👑 Premium — 2 weken €19,90",
-        "btn_prm_4w": "👑 Premium — 4 weken €29,90",
+
+
+
+
         "btn_my_sub": "📋 Mijn abonnement",
         "btn_change_city": "📍 Stad wijzigen",
         "btn_change_lang": "🌍 Taal",
@@ -211,17 +176,7 @@ TEXTS = {
             "[UW NAAM]\n"
             "[UW TELEFOONNUMMER]"
         ),
-        "faq": (
-            "<b>❓ FAQ</b>\n\n"
-            "<b>Hoe snel zijn de meldingen?</b>\n"
-            "Premium: direct. Standaard: 15 min vertraging.\n\n"
-            "<b>Wat is de kant-en-klare brief?</b>\n"
-            "Een professionele huurbrief in het Nederlands. Vul [UW NAAM] en [UW TELEFOONNUMMER] in voor verzending.\n\n"
-            "<b>Garandeert de bot een woning?</b>\n"
-            "Nee — het is een monitoringshulpmiddel. Snelheid is het voordeel.\n\n"
-            "<b>Welke sites worden gemonitord?</b>\n"
-            "Pararius, Kamernet, Huurwoningen en Funda."
-        ),
+        "faq": "Advertenties worden periodiek gecontroleerd. Levering hangt af van de beschikbaarheid van bronnen.",
         "disclaimer": (
             "<b>⚖️ Disclaimer</b>\n\n"
             "Deze bot is onafhankelijk en NIET gelieerd aan Pararius, Kamernet, Huurwoningen of Funda.\n\n"
@@ -259,26 +214,12 @@ TEXTS = {
         "radius_set": "✅ Радиус: <b>{radius} км</b> вокруг {city}",
         "choose_price": "💶 Выбери максимальную цену аренды:",
         "choose_type": "🏠 Выбери тип жилья:",
-        "choose_plan": (
-            "💎 <b>Выбери план:</b>\n\n"
-            "🆓 <b>Демо</b> — 24 часа бесплатно\n\n"
-            "📦 <b>Стандарт</b> — €15.90 / 4 недели\n"
-            "• Ссылки на новые объявления\n"
-            "• На 15 мин позже Премиума\n"
-            "• Уведомления 08:00–23:00\n\n"
-            "👑 <b>Премиум</b>\n"
-            "• Первым получаешь объявления\n"
-            "• Готовое письмо лендлорду\n"
-            "• Уведомления 24/7\n"
-            "• 2 недели — €19.90\n"
-            "• 4 недели — €29.90"
-        ),
-        "demo_activated": "✅ <b>Демо активировано!</b>\n\nУ тебя 24 часа бесплатного Премиум доступа.\nУдачи в поиске жилья!",
+        "choose_plan": "€9,99 в месяц. Без пробного периода. Уведомления 24/7 и шаблон письма.",
         "sub_active": "✅ <b>Подписка активна</b>\n\nПлан: {plan}\nДо: {date}\nОсталось дней: {days}",
         "sub_none": "❌ <b>Нет активной подписки</b>\n\nВыбери план чтобы начать получать объявления:",
         "new_listing": "🏠 <b>Новое объявление!</b>\n\n{title}\n\n🔗 {url}",
         "new_listing_premium": "👑 <b>Новое объявление!</b>\n\n{title}\n\n🔗 {url}\n\n✉️ <b>Готовое письмо лендлорду:</b>\n\n{letter}",
-        "payment_link": "💳 <b>{plan} — {weeks} нед. (€{price})</b>\n\n👉 <a href='{link}'>Оплатить</a>\n\nПодписка активируется автоматически после оплаты.",
+        "payment_link": "💳 <b>{plan} — 1 месяц (€{price})</b>\n\n👉 <a href='{link}'>Оплатить</a>\n\nПодписка активируется автоматически после оплаты.",
         "payment_ok": "✅ <b>Оплата подтверждена!</b>\n\nПодписка {plan} активна до {date}.",
         "payment_error": "❌ Ошибка оплаты. Попробуй ещё раз.",
         "remind_24h": "⏰ <b>Твоя подписка истекает через 24 часа!</b>\n\nПродли сейчас чтобы продолжать получать объявления.",
@@ -286,10 +227,10 @@ TEXTS = {
         "night_mode_on": "🌙 Ночной режим включён (08:00–23:00)",
         "night_mode_off": "🌟 Режим 24/7 включён",
         "settings_saved": "✅ Настройки сохранены: <b>{city}</b> | {radius}км | {price} | {prop_type}",
-        "btn_demo": "🆓 Демо (24ч бесплатно)",
-        "btn_std_4w": "📦 Стандарт — 4 недели €15.90",
-        "btn_prm_2w": "👑 Премиум — 2 недели €19.90",
-        "btn_prm_4w": "👑 Премиум — 4 недели €29.90",
+
+
+
+
         "btn_my_sub": "📋 Моя подписка",
         "btn_change_city": "📍 Сменить город",
         "btn_change_lang": "🌍 Язык",
@@ -313,17 +254,7 @@ TEXTS = {
             "[YOUR NAME]\n"
             "[YOUR PHONE NUMBER]"
         ),
-        "faq": (
-            "<b>❓ FAQ</b>\n\n"
-            "<b>Как быстро приходят уведомления?</b>\n"
-            "Премиум: мгновенно. Стандарт: задержка 15 минут.\n\n"
-            "<b>Что такое готовое письмо?</b>\n"
-            "Письмо на английском для лендлорда. Замени [YOUR NAME] и [YOUR PHONE NUMBER] перед отправкой.\n\n"
-            "<b>Гарантирует ли бот аренду?</b>\n"
-            "Нет — это инструмент мониторинга. Скорость — твоё преимущество.\n\n"
-            "<b>Какие сайты мониторятся?</b>\n"
-            "Pararius, Kamernet, Huurwoningen и Funda."
-        ),
+        "faq": "Объявления проверяются периодически. Доставка зависит от доступности источников.",
         "disclaimer": (
             "<b>⚖️ Отказ от ответственности</b>\n\n"
             "Бот независим и НЕ связан с Pararius, Kamernet, Huurwoningen или Funda.\n\n"
@@ -356,17 +287,115 @@ TEXTS = {
     }
 }
 
+# Additional locale navigation; untranslated keys fall back to English.
+TEXTS.update({
+    "pl": {
+        "choose_city": "Wybierz miasto:",
+        "choose_radius": "Wybierz promień wyszukiwania:",
+        "choose_price": "Wybierz maksymalny czynsz:",
+        "choose_type": "Wybierz rodzaj mieszkania:",
+        "choose_plan": "9,99 € miesięcznie. Bez okresu próbnego.",
+        "btn_my_sub": "Moja subskrypcja",
+        "btn_change_city": "Zmień miasto",
+        "btn_change_lang": "Język",
+        "btn_info": "Informacje i FAQ",
+        "btn_night_mode": "Tryb nocny"
+    },
+    "uk": {
+        "choose_city": "Виберіть місто:",
+        "choose_radius": "Виберіть радіус пошуку:",
+        "choose_price": "Виберіть максимальну орендну плату:",
+        "choose_type": "Виберіть тип житла:",
+        "choose_plan": "9,99 € на місяць. Без пробного періоду.",
+        "btn_my_sub": "Моя підписка",
+        "btn_change_city": "Змінити місто",
+        "btn_change_lang": "Мова",
+        "btn_info": "Інформація та FAQ",
+        "btn_night_mode": "Нічний режим"
+    },
+    "ro": {
+        "choose_city": "Alege orașul:",
+        "choose_radius": "Alege raza de căutare:",
+        "choose_price": "Alege chiria maximă:",
+        "choose_type": "Alege tipul locuinței:",
+        "choose_plan": "9,99 € pe lună. Fără perioadă de probă.",
+        "btn_my_sub": "Abonamentul meu",
+        "btn_change_city": "Schimbă orașul",
+        "btn_change_lang": "Limbă",
+        "btn_info": "Informații și FAQ",
+        "btn_night_mode": "Mod nocturn"
+    },
+    "bg": {
+        "choose_city": "Изберете град:",
+        "choose_radius": "Изберете радиус:",
+        "choose_price": "Изберете максимален наем:",
+        "choose_type": "Изберете вид жилище:",
+        "choose_plan": "9,99 € на месец. Без пробен период.",
+        "btn_my_sub": "Моят абонамент",
+        "btn_change_city": "Смени града",
+        "btn_change_lang": "Език",
+        "btn_info": "Информация и FAQ",
+        "btn_night_mode": "Нощен режим"
+    },
+    "es": {
+        "choose_city": "Elige tu ciudad:",
+        "choose_radius": "Elige el radio de búsqueda:",
+        "choose_price": "Elige el alquiler máximo:",
+        "choose_type": "Elige el tipo de vivienda:",
+        "choose_plan": "9,99 € al mes. Sin prueba gratuita.",
+        "btn_my_sub": "Mi suscripción",
+        "btn_change_city": "Cambiar ciudad",
+        "btn_change_lang": "Idioma",
+        "btn_info": "Información y FAQ",
+        "btn_night_mode": "Modo nocturno"
+    },
+    "tr": {
+        "choose_city": "Şehir seçin:",
+        "choose_radius": "Arama yarıçapını seçin:",
+        "choose_price": "Azami kirayı seçin:",
+        "choose_type": "Konut türünü seçin:",
+        "choose_plan": "Aylık 9,99 €. Ücretsiz deneme yok.",
+        "btn_my_sub": "Aboneliğim",
+        "btn_change_city": "Şehri değiştir",
+        "btn_change_lang": "Dil",
+        "btn_info": "Bilgi ve SSS",
+        "btn_night_mode": "Gece modu"
+    },
+    "pt": {
+        "choose_city": "Escolha a cidade:",
+        "choose_radius": "Escolha o raio de pesquisa:",
+        "choose_price": "Escolha a renda máxima:",
+        "choose_type": "Escolha o tipo de habitação:",
+        "choose_plan": "9,99 € por mês. Sem período experimental.",
+        "btn_my_sub": "A minha subscrição",
+        "btn_change_city": "Mudar cidade",
+        "btn_change_lang": "Idioma",
+        "btn_info": "Informações e FAQ",
+        "btn_night_mode": "Modo noturno"
+    },
+    "hu": {
+        "choose_city": "Válasszon várost:",
+        "choose_radius": "Válasszon keresési sugarat:",
+        "choose_price": "Válassza ki a maximális bérleti díjat:",
+        "choose_type": "Válasszon ingatlantípust:",
+        "choose_plan": "Havi 9,99 €. Nincs próbaidőszak.",
+        "btn_my_sub": "Előfizetésem",
+        "btn_change_city": "Város módosítása",
+        "btn_change_lang": "Nyelv",
+        "btn_info": "Információ és GYIK",
+        "btn_night_mode": "Éjszakai mód"
+    }
+})
+LANGUAGE_NAMES = {"nl":"Nederlands","en":"English","ru":"Русский","pl":"Polski","uk":"Українська","ro":"Română","bg":"Български","es":"Español","tr":"Türkçe","pt":"Português","hu":"Magyar"}
+
 CITIES = [
     "Amsterdam", "Rotterdam", "Den Haag", "Utrecht",
     "Eindhoven", "Groningen", "Tilburg", "Almere",
     "Breda", "Nijmegen", "Leiden", "Haarlem"
 ]
 
-PLAN_PRICES = {
-    "std_4w":  ("15.90", "Standard", 4),
-    "prm_2w":  ("19.90", "Premium",  2),
-    "prm_4w":  ("29.90", "Premium",  4),
-}
+PLAN_PRICES = {"paid_4w": ("9.99", "Premium", 4)}
+LEGACY_PRICES = {("Standard", 4): "15.90", ("Premium", 2): "19.90", ("Premium", 4): "29.90"}
 
 def t(lang: str, key: str) -> str:
     return TEXTS.get(lang, TEXTS["en"]).get(key, TEXTS["en"].get(key, ""))
@@ -411,6 +440,9 @@ async def init_db():
                 PRIMARY KEY (user_id, remind_type)
             );
         """)
+        await db.execute("CREATE TABLE IF NOT EXISTS user_sent_ads (user_id INTEGER, url TEXT, sent_at TEXT, PRIMARY KEY(user_id,url))")
+        await db.execute("CREATE TABLE IF NOT EXISTS applied_payments (payment_id TEXT PRIMARY KEY)")
+        await db.execute("CREATE TABLE IF NOT EXISTS payment_quotes (payment_id TEXT PRIMARY KEY, amount TEXT NOT NULL)")
         await db.commit()
 
 async def get_user(user_id: int):
@@ -431,14 +463,7 @@ async def set_field(user_id: int, field: str, value):
         await db.execute(f"UPDATE users SET {field}=? WHERE id=?", (value, user_id))
         await db.commit()
 
-async def activate_demo(user_id: int):
-    end = datetime.now() + timedelta(hours=72)
-    async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(
-            "UPDATE users SET plan='Premium', subscription_end=?, demo_used=1, night_mode=-1 WHERE id=?",
-            (end.strftime("%Y-%m-%d %H:%M:%S"), user_id)
-        )
-        await db.commit()
+
 
 async def update_subscription(user_id: int, plan: str, weeks: int):
     async with aiosqlite.connect(DB_PATH) as db:
@@ -531,7 +556,7 @@ async def clear_reminders(user_id: int):
         await db.commit()
 
 def is_night_hours() -> bool:
-    now = datetime.now().hour
+    now = datetime.now(ZoneInfo("Europe/Amsterdam")).hour
     return now < 8 or now >= 23
 
 def should_notify(user: tuple) -> bool:
@@ -550,11 +575,8 @@ def should_notify(user: tuple) -> bool:
 # ================= КЛАВИАТУРЫ =================
 
 def lang_keyboard():
-    return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🇬🇧 English",   callback_data="lang_en"),
-        InlineKeyboardButton(text="🇳🇱 Nederlands", callback_data="lang_nl"),
-        InlineKeyboardButton(text="🇷🇺 Русский",   callback_data="lang_ru"),
-    ]])
+    buttons = [InlineKeyboardButton(text=name, callback_data=f"lang_{code}") for code, name in LANGUAGE_NAMES.items()]
+    return InlineKeyboardMarkup(inline_keyboard=[buttons[i:i+2] for i in range(0, len(buttons), 2)])
 
 def city_keyboard():
     rows = []
@@ -602,14 +624,9 @@ def type_keyboard(city: str, radius: int, price: int, lang: str):
         [InlineKeyboardButton(text=lb["house"],     callback_data=f"type_{city}_{radius}_{price}_house")],
     ])
 
-def plan_keyboard(lang: str, demo_used: bool):
-    rows = []
-    if not demo_used:
-        rows.append([InlineKeyboardButton(text=t(lang, "btn_demo"), callback_data="plan_demo")])
-    rows.append([InlineKeyboardButton(text=t(lang, "btn_std_4w"), callback_data="plan_std_4w")])
-    rows.append([InlineKeyboardButton(text=t(lang, "btn_prm_2w"), callback_data="plan_prm_2w")])
-    rows.append([InlineKeyboardButton(text=t(lang, "btn_prm_4w"), callback_data="plan_prm_4w")])
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+def plan_keyboard(lang: str, demo_used: bool = False):
+    labels = {"en": "Subscribe / renew — €9.99 / month", "nl": "Abonneren / verlengen — €9,99 / maand", "ru": "Подписка / продление — €9,99 / месяц"}
+    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=labels.get(lang, labels["en"]), callback_data="plan_paid_4w")]])
 
 def main_keyboard(lang: str):
     return ReplyKeyboardMarkup(
@@ -644,15 +661,18 @@ if MOLLIE_API_KEY:
 
 async def create_payment(plan_key: str, user_id: int) -> str:
     price, plan_name, weeks = PLAN_PRICES[plan_key]
-    payment = mollie.payments.create({
+    payment = await asyncio.to_thread(mollie.payments.create, {
         "amount": {"currency": "EUR", "value": price},
-        "description": f"NL Housing Hunter — {plan_name} {weeks}w",
+        "description": "NL Housing Hunter — 1 month",
         "redirectUrl": f"https://t.me/{BOT_USERNAME}",
         "webhookUrl":  f"{BASE_URL}/webhook/mollie",
         "method": ["ideal", "bancontact", "banktransfer", "paypal", "creditcard", "applepay"],
         "metadata": {"user_id": str(user_id), "plan": plan_name, "weeks": str(weeks)},
     })
-    await save_payment(payment.id, user_id, plan_name, weeks)
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("INSERT INTO payments VALUES (?,?,?,?)", (payment.id, user_id, plan_name, weeks))
+        await db.execute("INSERT INTO payment_quotes VALUES (?,?)", (payment.id, price))
+        await db.commit()
     return payment.checkout_url
 
 # ================= ПАРСЕРЫ =================
@@ -775,20 +795,28 @@ dp  = Dispatcher()
 
 @dp.message(CommandStart())
 async def cmd_start(message: types.Message):
-    await add_user(message.from_user.id)
-    await message.answer(t("en", "welcome"), reply_markup=lang_keyboard(), parse_mode="HTML")
+    user = await get_user(message.from_user.id)
+    if user is None:
+        await add_user(message.from_user.id)
+        detected = (message.from_user.language_code or "en").split("-")[0].lower()
+        lang = detected if detected in LANGUAGE_NAMES else "en"
+        await set_field(message.from_user.id, "language", lang)
+    else:
+        lang = user[1] if user[1] in LANGUAGE_NAMES else "en"
+    await message.answer(t(lang, "welcome"), reply_markup=lang_keyboard(), parse_mode="HTML")
 
 @dp.message(Command("admin"))
 async def cmd_admin(message: types.Message):
     if message.from_user.id != ADMIN_ID:
         return
-    end = datetime.now() + timedelta(days=36500)
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute("UPDATE users SET plan='Premium', subscription_end=?, night_mode=0 WHERE id=?",
-                         (end.strftime("%Y-%m-%d %H:%M:%S"), message.from_user.id))
-        await db.commit()
-    await message.answer("👑 <b>Admin: Premium навсегда активирован!</b>", parse_mode="HTML",
-                         reply_markup=main_keyboard("ru"))
+        total = (await (await db.execute("SELECT COUNT(*) FROM users")).fetchone())[0]
+        active = (await (await db.execute("SELECT COUNT(*) FROM users WHERE plan IS NOT NULL AND subscription_end > ?", (datetime.now().strftime("%Y-%m-%d %H:%M:%S"),))).fetchone())[0]
+        paid = (await (await db.execute("SELECT COUNT(*) FROM applied_payments")).fetchone())[0]
+        deliveries = (await (await db.execute("SELECT COUNT(*) FROM user_sent_ads")).fetchone())[0]
+    await message.answer(
+        f"NL Housing Hunter — Admin\nUsers: {total}\nActive entitlements: {active}\nApplied payments: {paid}\nDelivered listings: {deliveries}"
+    )
 
 @dp.message(Command("debug"))
 async def cmd_debug(message: types.Message):
@@ -808,6 +836,9 @@ async def cmd_debug(message: types.Message):
 @dp.callback_query(F.data.startswith("lang_"))
 async def cb_language(cb: types.CallbackQuery):
     lang = cb.data.split("_")[1]
+    if lang not in LANGUAGE_NAMES:
+        await cb.answer()
+        return
     await set_field(cb.from_user.id, "language", lang)
     await cb.message.edit_text(t(lang, "choose_city"), reply_markup=city_keyboard(), parse_mode="HTML")
     await cb.answer()
@@ -869,7 +900,7 @@ async def cb_type(cb: types.CallbackQuery):
     next_lbl = {"en": "Now choose your plan:", "nl": "Kies nu je abonnement:", "ru": "Теперь выбери план:"}.get(lang)
 
     await cb.message.edit_text(
-        f"✅ <b>{city}</b> | {radius}km | {price_lbl} | {type_lbl}\n\n{next_lbl}",
+        f"✅ <b>{city}</b> | {radius}km | {price_lbl} | {type_lbl}\n\n" + t(lang, "choose_plan"),
         reply_markup=plan_keyboard(lang, bool(demo_used)),
         parse_mode="HTML"
     )
@@ -883,17 +914,8 @@ async def cb_plan(cb: types.CallbackQuery):
     lang      = user[1] if user else "en"
     demo_used = user[8] if user else 0
 
-    if plan_key == "demo":
-        if demo_used:
-            await cb.answer("Demo already used!", show_alert=True)
-            return
-        await activate_demo(cb.from_user.id)
-        await cb.message.edit_text(t(lang, "demo_activated"), parse_mode="HTML")
-        await cb.message.answer("👇", reply_markup=main_keyboard(lang))
-        await cb.answer()
-        return
-
     if plan_key not in PLAN_PRICES:
+        await cb.message.edit_text(t(lang, "choose_plan"), reply_markup=plan_keyboard(lang), parse_mode="HTML")
         await cb.answer()
         return
 
@@ -937,30 +959,30 @@ async def handle_text(message: types.Message):
     text = message.text
 
     # Моя подписка
-    if text in [t(l, "btn_my_sub") for l in ["en", "nl", "ru"]]:
+    if text in [t(l, "btn_my_sub") for l in LANGUAGE_NAMES]:
         if await has_active_subscription(message.from_user.id):
             end_dt    = datetime.strptime(user[7], "%Y-%m-%d %H:%M:%S")
             days_left = max((end_dt - datetime.now()).days, 0)
             await message.answer(
                 t(lang, "sub_active").format(plan=user[6], date=end_dt.strftime("%d %b %Y"), days=days_left),
-                parse_mode="HTML"
+                reply_markup=plan_keyboard(lang), parse_mode="HTML"
             )
         else:
             await message.answer(t(lang, "sub_none"), reply_markup=plan_keyboard(lang, bool(user[8])), parse_mode="HTML")
         return
 
     # Сменить город
-    if text in [t(l, "btn_change_city") for l in ["en", "nl", "ru"]]:
+    if text in [t(l, "btn_change_city") for l in LANGUAGE_NAMES]:
         await message.answer(t(lang, "choose_city"), reply_markup=city_keyboard(), parse_mode="HTML")
         return
 
     # Язык
-    if text in [t(l, "btn_change_lang") for l in ["en", "nl", "ru"]]:
+    if text in [t(l, "btn_change_lang") for l in LANGUAGE_NAMES]:
         await message.answer(t("en", "welcome"), reply_markup=lang_keyboard(), parse_mode="HTML")
         return
 
     # Ночной режим
-    if text in [t(l, "btn_night_mode") for l in ["en", "nl", "ru"]]:
+    if text in [t(l, "btn_night_mode") for l in LANGUAGE_NAMES]:
         current = user[9]  # -1=default, 0=24/7, 1=night
         plan    = user[6]
         # toggle
@@ -976,7 +998,7 @@ async def handle_text(message: types.Message):
         return
 
     # Info
-    if text in [t(l, "btn_info") for l in ["en", "nl", "ru"]]:
+    if text in [t(l, "btn_info") for l in LANGUAGE_NAMES]:
         await message.answer(t(lang, "info_msg"), reply_markup=info_keyboard(lang), parse_mode="HTML")
         return
 
@@ -988,15 +1010,38 @@ async def mollie_webhook(request: web.Request) -> web.Response:
         payment_id = data.get("id")
         if not payment_id:
             return web.Response(status=400)
-        payment = mollie.payments.get(payment_id)
+        payment = await asyncio.to_thread(mollie.payments.get, payment_id)
         if payment.is_paid():
             info = await get_payment_info(payment_id)
             if info:
                 user_id, plan, weeks = info
-                end  = await update_subscription(user_id, plan, weeks)
+                async with aiosqlite.connect(DB_PATH) as db:
+                    await db.execute("BEGIN IMMEDIATE")
+                    quote = await (await db.execute("SELECT amount FROM payment_quotes WHERE payment_id=?", (payment_id,))).fetchone()
+                    # Historical payments may already have been applied by the old webhook.
+                    # Do not automatically replay them; reconcile against Mollie first.
+                    if not quote:
+                        logging.warning("Legacy payment requires reconciliation")
+                        return web.Response(status=200)
+                    if payment.amount["currency"] != "EUR" or payment.amount["value"] != quote[0] or weeks != 4:
+                        return web.Response(status=400)
+                    if await (await db.execute("SELECT 1 FROM applied_payments WHERE payment_id=?", (payment_id,))).fetchone():
+                        return web.Response(status=200)
+                    row = await (await db.execute("SELECT subscription_end FROM users WHERE id=?", (user_id,))).fetchone()
+                    if not row:
+                        return web.Response(status=500)
+                    base = datetime.now()
+                    if row[0]:
+                        base = max(base, datetime.strptime(row[0], "%Y-%m-%d %H:%M:%S"))
+                    year = base.year + (base.month == 12)
+                    month = base.month % 12 + 1
+                    end = base.replace(year=year, month=month, day=min(base.day, monthrange(year, month)[1]))
+                    await db.execute("UPDATE users SET plan=?, subscription_end=?, night_mode=-1 WHERE id=?", (plan, end.strftime("%Y-%m-%d %H:%M:%S"), user_id))
+                    await db.execute("INSERT INTO applied_payments VALUES (?)", (payment_id,))
+                    await db.execute("DELETE FROM reminders WHERE user_id=?", (user_id,))
+                    await db.commit()
                 user = await get_user(user_id)
                 lang = user[1] if user else "en"
-                await clear_reminders(user_id)
                 try:
                     await bot.send_message(
                         user_id,
@@ -1027,45 +1072,48 @@ async def parse_and_send():
 
     city_radius_pairs = list(set((u[2], u[3]) for u in active_users if u[2]))
 
-    all_ads = []
     for city, radius in city_radius_pairs:
-        radius = radius or 10
-        await asyncio.sleep(random.uniform(1, 3))
-        all_ads += await parse_pararius(city, radius)
-        await asyncio.sleep(random.uniform(1, 3))
-        all_ads += await parse_kamernet(city, radius)
-        await asyncio.sleep(random.uniform(1, 3))
-        all_ads += await parse_huurwoningen(city, radius)
-        await asyncio.sleep(random.uniform(1, 3))
-        all_ads += await parse_funda(city, radius)
-
-    for title, url in all_ads:
-        if await ad_exists(url):
-            continue
-        await save_ad(url)
-
+        ads = {}
+        for parser in (parse_pararius, parse_kamernet, parse_huurwoningen, parse_funda):
+            await asyncio.sleep(random.uniform(1, 3))
+            for title, url in await parser(city, radius or 10):
+                ads[url] = title
         for user in active_users:
-            user_id, lang, city, radius, max_price, prop_type, plan = user[0], user[1], user[2], user[3], user[4], user[5], user[6]
-
-            if not should_notify(user):
+            user_id, lang, _, _, max_price, prop_type, plan = user[:7]
+            if (user[2], user[3]) != (city, radius) or not should_notify(user):
                 continue
-
-            # Фильтр по цене
-            if max_price and max_price > 0:
-                found = re.findall(r"[€$]\s*(\d+)", title)
-                if found and int(found[0]) > max_price:
+            for url, title in ads.items():
+                if not url.startswith("https://"):
                     continue
-
-            if plan == "Premium":
+                # Unknown prices and property types are not treated as verified matches.
+                price_match = re.search(r"€\s*(\d[\d., ]*)", title)
+                if max_price:
+                    if not price_match:
+                        continue
+                    raw = price_match.group(1).strip().replace(" ", "")
+                    raw = re.sub(r"[.,](?=\d{3}(?:[.,]|$))", "", raw).replace(",", ".")
+                    try:
+                        if float(raw) > max_price:
+                            continue
+                    except ValueError:
+                        continue
+                if prop_type != "any":
+                    patterns = {"room": r"\b(room|kamer)\b", "apartment": r"\b(apartment|appartement|flat)\b", "house": r"\b(house|huis|woning)\b"}
+                    if not re.search(patterns.get(prop_type, r"(?!)"), title, re.I):
+                        continue
+                async with aiosqlite.connect(DB_PATH) as db:
+                    if await (await db.execute("SELECT 1 FROM user_sent_ads WHERE user_id=? AND url=?", (user_id, url))).fetchone():
+                        continue
                 letter = t("nl" if lang == "nl" else "en", "letter")
-                text   = t(lang, "new_listing_premium").format(title=title, url=url, letter=letter)
+                msg = t(lang, "new_listing_premium").format(title=escape(title), url=escape(url), letter=escape(letter))
                 try:
-                    await bot.send_message(user_id, text, parse_mode="HTML", disable_web_page_preview=True)
+                    await bot.send_message(user_id, msg, parse_mode="HTML", disable_web_page_preview=True)
+                    async with aiosqlite.connect(DB_PATH) as db:
+                        await db.execute("INSERT OR IGNORE INTO user_sent_ads VALUES (?,?,?)", (user_id, url, datetime.now().isoformat()))
+                        await db.commit()
                     await asyncio.sleep(0.05)
-                except Exception as e:
-                    logging.error(f"[Send Premium] {user_id}: {e}")
-            elif plan == "Standard":
-                await add_pending_standard(user_id, title, url)
+                except Exception:
+                    logging.exception("Listing delivery failed for user %s", user_id)
 
 async def send_pending_standard():
     rows = await get_ready_pending()
