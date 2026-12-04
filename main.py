@@ -643,6 +643,10 @@ if MOLLIE_API_KEY:
     mollie.set_api_key(MOLLIE_API_KEY)
 
 async def create_payment(plan_key: str, user_id: int) -> str:
+    # Live checkout must be explicitly enabled after acceptance testing.
+    if not MOLLIE_API_KEY or not MOLLIE_API_KEY.startswith("test_"):
+        if os.getenv("ENABLE_LIVE_PAYMENTS", "0") != "1":
+            raise RuntimeError("Live payments are disabled")
     price, plan_name, weeks = PLAN_PRICES[plan_key]
     payment = await asyncio.to_thread(mollie.payments.create, {
         "amount": {"currency": "EUR", "value": price},
